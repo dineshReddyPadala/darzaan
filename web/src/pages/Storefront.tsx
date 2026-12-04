@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { BrandMark } from '../components/layout/BrandMark';
 import { BookingSection } from '../components/storefront/BookingSection';
 import { DesignCard } from '../components/storefront/DesignCard';
 import { DesignDetailModal } from '../components/storefront/DesignDetailModal';
@@ -91,9 +92,12 @@ export function Storefront() {
       </main>
 
       <footer className="border-t border-line">
-        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-8 text-sm text-ink-subtle md:flex-row md:justify-between md:px-8">
-          <span>{storeAddress}</span>
-          <span>{storeHours}</span>
+        <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-8 text-sm text-ink-subtle md:flex-row md:items-center md:justify-between md:px-8">
+          <BrandMark variant="full" size={96} className="self-start md:self-auto" />
+          <div className="flex flex-col gap-2 md:items-end md:text-right">
+            <span>{storeAddress}</span>
+            <span>{storeHours}</span>
+          </div>
         </div>
       </footer>
 
