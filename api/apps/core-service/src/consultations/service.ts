@@ -2,6 +2,10 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import type { AuthUser } from '../../../../libs/common/src/auth-context';
 import { AppError } from '../../../../libs/common/src/http';
+import { normalizeLeadAlerts } from '../../../../libs/common/src/lead-alerts';
+import { mailConfigured, Mailer } from '../../../../libs/mail/src/mailer';
+import { leadAlertEmail, type LeadAlertLetter } from '../../../../libs/mail/src/templates';
+import { createLogger } from '../../../../libs/observability/src/logger';
 import { PrismaService } from '../shared/prisma.service';
 import {
   MODES,
@@ -33,9 +37,26 @@ type AppointmentRow = {
   createdAt: Date;
 };
 
+const logger = createLogger('consultations');
+
 @Injectable()
 export class ConsultationsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly mail: Mailer) {}
+
+  /** Tell the configured staff recipients about a new website enquiry. Never throws and never delays the visitor. */
+  private notifyLead(letter: LeadAlertLetter): void {
+    void this.sendLeadAlert(letter).catch((error: unknown) => {
+      logger.error({ kind: letter.kind, err: error instanceof Error ? error.message : 'alert failed' }, 'lead alert failed');
+    });
+  }
+
+  private async sendLeadAlert(letter: LeadAlertLetter): Promise<void> {
+    if (!mailConfigured()) return;
+    const stored = await this.prisma.snapshot.findUnique({ where: { key: 'leadAlerts' } });
+    const settings = normalizeLeadAlerts(stored?.body);
+    if (!settings[letter.kind] || settings.emails.length === 0) return;
+    await this.mail.send({ to: settings.emails.join(', '), ...leadAlertEmail(letter) });
+  }
 
   slots(date: string, mode: string) {
     this.requireBookable(date, mode);
@@ -88,6 +109,21 @@ export class ConsultationsService {
       if (isSlotConflict(error)) throw new AppError(HttpStatus.CONFLICT, SLOT_TAKEN);
       throw error;
     }
+    this.notifyLead({
+      kind: 'consultation',
+      reference,
+      fields: [
+        { label: 'Reference', value: reference },
+        { label: 'Name', value: name },
+        { label: 'Phone', value: phone },
+        { label: 'Email', value: email },
+        { label: 'Service', value: service },
+        { label: 'Mode', value: mode },
+        { label: 'Date', value: date },
+        { label: 'Time', value: time },
+        { label: 'Notes', value: notes },
+      ],
+    });
     return {
       ok: true,
       reference,
@@ -104,6 +140,15 @@ export class ConsultationsService {
     const profile = cleanText(body.type, 1, 90);
     const area = cleanText(body.area, 2, 120);
     await this.prisma.franchiseLead.create({ data: { name, phone, profile, area, consent: true } });
+    this.notifyLead({
+      kind: 'franchise',
+      fields: [
+        { label: 'Name', value: name },
+        { label: 'Phone', value: phone },
+        { label: 'Profile', value: profile },
+        { label: 'Area', value: area },
+      ],
+    });
     return { ok: true, message: 'Thank you. Your enquiry has been received.' };
   }
 

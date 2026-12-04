@@ -39,9 +39,9 @@ export function Sidebar() {
   const labelClass = compact ? 'sr-only' : 'sr-only xl:not-sr-only xl:truncate';
   const linkClass = (isActive: boolean) => cn('group flex h-12 items-center justify-center gap-3 rounded-xl px-3 text-[15px] font-medium transition-colors duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2', !compact && 'xl:justify-start', isActive ? 'bg-brand-soft text-brand' : 'text-ink-muted hover:bg-sunken hover:text-ink');
   return <aside className={cn('hidden shrink-0 flex-col border-r border-line bg-surface md:flex md:w-[84px]', !compact && 'xl:w-64')}>
-      <div className={cn('flex h-16 items-center justify-center gap-3 px-5', !compact && 'xl:justify-start')}>
-        <BrandMark />
-        <span className={cn(wide, 'font-display text-xl font-medium tracking-tight')}>Darzaan</span>
+      <div className={cn('flex h-20 items-center justify-center gap-3 px-5', !compact && 'xl:justify-start')}>
+        <BrandMark variant="mark" size={44} className={cn(!compact && 'xl:hidden')} />
+        {!compact && <BrandMark variant="compact" size={60} className="hidden xl:block" />}
       </div>
       <nav aria-label="Primary" className="no-scrollbar flex-1 space-y-1 overflow-y-auto px-3 py-3">
         {blocks.map((block) => block.kind === 'item' ? (

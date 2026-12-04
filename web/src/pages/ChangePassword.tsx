@@ -42,8 +42,7 @@ export function ChangePassword() {
   return <main className="flex min-h-screen items-center justify-center bg-canvas px-4 py-10">
     <div className={`${panelClass} w-full max-w-md p-6 md:p-8`}>
       <div className="mb-6 flex items-center gap-3">
-        <BrandMark />
-        <span className="font-display text-2xl">Darzaan</span>
+        <BrandMark variant="full" size={112} />
       </div>
       <h1 className="font-display text-3xl">Choose a password</h1>
       <p className="mt-2 text-[15px] text-ink-muted">

@@ -28,11 +28,8 @@ export function OrderCopy({
   return <article className="rounded-2xl border border-line bg-surface p-6 shadow-soft md:p-8">
       <header className="flex items-start justify-between gap-4 border-b border-line pb-5">
         <div className="flex items-center gap-3">
-          <BrandMark />
-          <div>
-            <p className="font-display text-lg font-medium">Darzaan</p>
-            <p className="text-xs text-ink-subtle">{title} · Khan Market, New Delhi</p>
-          </div>
+          <BrandMark variant="full" size={80} />
+          <p className="text-xs text-ink-subtle">{title} · Khan Market, New Delhi</p>
         </div>
         <div className="flex items-center gap-3 text-right">
           <div>

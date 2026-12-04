@@ -11,8 +11,7 @@ export function StorefrontHeader({
   return <header className="sticky top-0 z-30 border-b border-line bg-canvas/95 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-4 md:px-8">
         <a href="#top" className="flex items-center gap-2.5">
-          <BrandMark size={32} />
-          <span className="font-display text-xl font-medium">Darzaan</span>
+          <BrandMark variant="compact" size={48} />
         </a>
         <nav aria-label="Storefront" className="hidden flex-1 items-center gap-6 text-sm text-ink-muted md:flex">
           <a href="#lookbook" className="transition-colors duration-150 ease-out hover:text-ink">Lookbook</a>

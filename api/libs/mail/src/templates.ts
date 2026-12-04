@@ -85,6 +85,35 @@ export function passwordResetEmail(input: { name: string; resetUrl: string }): {
   return { subject, html, text };
 }
 
+export interface LeadAlertLetter {
+  kind: 'consultation' | 'franchise';
+  reference?: string;
+  fields: { label: string; value: string }[];
+}
+
+/** Sent to the configured staff recipients when a website form is submitted. */
+export function leadAlertEmail(input: LeadAlertLetter): { subject: string; html: string; text: string } {
+  const consultation = input.kind === 'consultation';
+  const subject = consultation
+    ? `New consultation request${input.reference ? ` ${input.reference}` : ''}`
+    : 'New franchise enquiry';
+  const intro = consultation
+    ? 'A visitor requested a consultation on the Darzaan website.'
+    : 'A visitor sent a franchise enquiry on the Darzaan website.';
+  const fields = input.fields.filter((field) => field.value.trim());
+  const text = [intro, '', ...fields.map((field) => `${field.label}: ${field.value}`)].join('\n');
+  const rows = fields.map((field) => `
+      <tr><td style="padding:12px 18px 0;font-family:Inter,Arial,sans-serif;font-size:13px;color:${MUTED};">${escapeHtml(field.label)}</td></tr>
+      <tr><td style="padding:2px 18px 0;font-family:Inter,Arial,sans-serif;font-size:16px;color:${INK};white-space:pre-wrap;">${escapeHtml(field.value)}</td></tr>`).join('');
+  const html = layout(escapeHtml(subject), `
+    <p style="margin:0;font-family:Inter,Arial,sans-serif;font-size:15px;line-height:1.5;color:${MUTED};">${escapeHtml(intro)}</p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:20px;background:${SUNKEN};border-radius:12px;">${rows}
+      <tr><td style="height:16px;"></td></tr>
+    </table>
+  `);
+  return { subject, html, text };
+}
+
 export function notificationEmail(body: string): { subject: string; html: string; text: string } {
   const subject = body.split('\n').map((line) => line.trim()).find(Boolean)?.slice(0, 80) || 'Darzaan';
   const html = layout(escapeHtml(subject), `<p style="margin:0;font-family:Inter,Arial,sans-serif;font-size:15px;line-height:1.5;color:${INK};white-space:pre-wrap;">${escapeHtml(body)}</p>`);

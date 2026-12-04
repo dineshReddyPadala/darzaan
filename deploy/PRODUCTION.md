@@ -72,6 +72,10 @@ cp .env.production.example .env.production
 
 Set `JWT_SECRET`, database URLs (Postgres on `43.204.158.44`), mail, and `CORS_ORIGINS` for `https://app.darzaan.com`, `https://darzaan.com`, and `https://www.darzaan.com`. Use `REDIS_URL=redis://redis:6379` and `KAFKA_BROKERS=kafka:29092` when using compose.
 
+### Enquiry email alerts
+
+When a visitor submits the consultation or franchise form, `core-service` emails the addresses an admin sets under **Settings > Enquiry alerts** (stored in the database, not in env). Sending uses the same `FROM_MAIL` and `FROM_MAIL_PASSWORD` mailbox as login emails; every service shares `.env.production`, so no extra variable is needed. If those two are empty, forms still save and the Settings tab shows a warning. A failed email is logged (`lead alert failed`) and never blocks the visitor.
+
 After `up`, wait for the **migrate** one-shot to finish, then check:
 
 ```bash

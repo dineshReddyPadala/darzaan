@@ -1,14 +1,23 @@
 import React from 'react';
-export function BrandMark({
-  size = 36
 
+type Variant = 'full' | 'compact' | 'mark';
 
-}: {size?: number;}) {
-  return <span className="inline-flex shrink-0 items-center justify-center rounded-xl bg-brand font-display font-medium text-white" style={{
-    width: size,
-    height: size,
-    fontSize: size * 0.55
-  }} aria-label="Darzaan">
-      D
-    </span>;
+const files: Record<Variant, string> = {
+  /** Needle D, wordmark and tagline. For roomy places such as sign in and printed copies. */
+  full: '/darzaan-logo.webp',
+  /** Needle D and wordmark, without the tagline. For headers. */
+  compact: '/darzaan-logo-compact.webp',
+  /** The needle D alone. For narrow spaces. */
+  mark: '/darzaan-mark.webp',
+};
+
+/** The Darzaan logo on a transparent background. `size` is the height in pixels; the width follows. */
+export function BrandMark({ size = 44, variant = 'compact', className }: { size?: number; variant?: Variant; className?: string }) {
+  return <img
+    src={files[variant]}
+    alt="Darzaan"
+    draggable={false}
+    className={`shrink-0 select-none object-contain ${className ?? ''}`}
+    style={{ height: size, width: 'auto' }}
+  />;
 }

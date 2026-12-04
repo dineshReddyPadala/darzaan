@@ -51,8 +51,7 @@ export function CustomerTracker() {
   return <div className="min-h-screen w-full bg-canvas px-4 py-8 text-ink">
       <main className="mx-auto max-w-lg">
         <header className="mb-8 flex items-center gap-3">
-          <BrandMark />
-          <span className="font-display text-xl font-medium">Darzaan</span>
+          <BrandMark variant="full" size={88} />
         </header>
         <p className="text-[15px] text-ink-muted">Hi {c?.name.split(' ')[0]},</p>
         <h1 className="mt-1 font-display text-[30px] font-medium leading-tight tracking-tight">

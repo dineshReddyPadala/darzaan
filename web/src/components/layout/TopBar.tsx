@@ -19,7 +19,7 @@ export function TopBar({
   const unread = notifications.filter((n) => !n.read).length;
   return <header className="flex h-16 shrink-0 items-center gap-3 border-b border-line bg-surface px-4 md:px-6">
       <div className="shrink-0 md:hidden">
-        <BrandMark size={32} />
+        <BrandMark variant="mark" size={40} />
       </div>
 
       <button onClick={onSearch} className="flex h-10 min-w-0 flex-1 items-center gap-3 rounded-xl border border-line bg-canvas px-3.5 text-left text-[15px] text-ink-subtle transition-colors duration-150 ease-out hover:border-line-strong lg:max-w-md">

@@ -4,6 +4,8 @@ import { availableDates, SLOT_TAKEN } from '../apps/core-service/src/consultatio
 import { AppError } from '../libs/common/src/http';
 import type { PrismaService } from '../apps/core-service/src/shared/prisma.service';
 import type { AuthUser } from '../libs/common/src/auth-context';
+import { normalizeLeadAlerts, validateLeadAlerts } from '../libs/common/src/lead-alerts';
+import type { Mailer } from '../libs/mail/src/mailer';
 
 type Appointment = {
   id: number;
@@ -34,7 +36,7 @@ type Lead = {
 const admin: AuthUser = { sub: '1', email: 'admin@darzaan.test', role: 'admin', name: 'Aditi' };
 const salesperson: AuthUser = { sub: '2', email: 'sales@darzaan.test', role: 'salesperson', name: 'Ritu' };
 
-function memory() {
+function memory(leadAlerts?: unknown) {
   const appointments: Appointment[] = [];
   const leads: Lead[] = [];
   let nextId = 1;
@@ -66,8 +68,12 @@ function memory() {
       findMany: (args?: { orderBy?: { createdAt: 'desc' } }) => Promise<Lead[]>;
       create: (args: { data: Omit<Lead, 'id' | 'createdAt'> }) => Promise<Lead>;
     };
+    snapshot: { findUnique: (args: { where: { key: string } }) => Promise<{ key: string; body: unknown } | null> };
     $transaction: <T>(run: (tx: unknown) => Promise<T>) => Promise<T>;
   } = {
+    snapshot: {
+      findUnique: async ({ where }) => (where.key === 'leadAlerts' && leadAlerts !== undefined ? { key: where.key, body: leadAlerts } : null),
+    },
     appointment: {
       findMany: async ({ where, orderBy, select }: { where?: Record<string, unknown>; orderBy?: { createdAt: 'desc' }; select?: { appointmentTime: true } } = {}) => {
         const rows = appointments.filter((row) => matches(row, where));
@@ -109,6 +115,18 @@ function memory() {
   return api;
 }
 
+function mailer(fail = false) {
+  const send = jest.fn(async (_message: { to: string; subject: string; html: string; text: string }) => {
+    if (fail) throw new Error('smtp down');
+  });
+  return { send, mail: { send } as unknown as Mailer };
+}
+
+/** The alert is sent in the background; let it settle. */
+async function settle() {
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+}
+
 function booking(date: string, time = '10:30 AM', extra: Record<string, unknown> = {}) {
   return {
     name: 'Ananya Reddy',
@@ -145,7 +163,7 @@ describe('consultation bookings', () => {
   });
 
   it('saves a request and rejects the same slot', async () => {
-    const service = new ConsultationsService(memory() as unknown as PrismaService);
+    const service = new ConsultationsService(memory() as unknown as PrismaService, mailer().mail);
     const created = await service.createAppointment(booking(date));
     expect(created).toMatchObject({ ok: true, status: 'requested' });
     if (!('reference' in created) || !created.reference) throw new Error('missing reference');
@@ -157,7 +175,7 @@ describe('consultation bookings', () => {
   });
 
   it('rejects a bad phone, missing consent, a past date, and a honeypot', async () => {
-    const service = new ConsultationsService(memory() as unknown as PrismaService);
+    const service = new ConsultationsService(memory() as unknown as PrismaService, mailer().mail);
     await expect(service.createAppointment(booking(date, '11:30 AM', { phone: '123' }))).rejects.toBeInstanceOf(AppError);
     await expect(service.createAppointment(booking(date, '11:30 AM', { consent: false }))).rejects.toMatchObject({ status: HttpStatus.BAD_REQUEST });
     await expect(service.createAppointment(booking('1999-01-01', '11:30 AM'))).rejects.toMatchObject({ message: 'Invalid service or appointment slot' });
@@ -168,7 +186,7 @@ describe('consultation bookings', () => {
   });
 
   it('saves a franchise enquiry', async () => {
-    const service = new ConsultationsService(memory() as unknown as PrismaService);
+    const service = new ConsultationsService(memory() as unknown as PrismaService, mailer().mail);
     const saved = await service.createFranchise({ name: 'Kavya Sharma', phone: '9123456789', type: 'Fashion Designer', area: 'Kondapur', consent: true, website: '' });
     expect(saved).toEqual({ ok: true, message: 'Thank you. Your enquiry has been received.' });
     const list = await service.franchise(admin);
@@ -176,7 +194,7 @@ describe('consultation bookings', () => {
   });
 
   it('shows bookings to admin and frees a cancelled slot', async () => {
-    const service = new ConsultationsService(memory() as unknown as PrismaService);
+    const service = new ConsultationsService(memory() as unknown as PrismaService, mailer().mail);
     const created = await service.createAppointment(booking(date));
     if (!('reference' in created) || !created.reference) throw new Error('missing reference');
     await expect(service.appointments(salesperson)).rejects.toMatchObject({ status: HttpStatus.FORBIDDEN });
@@ -190,5 +208,101 @@ describe('consultation bookings', () => {
     expect(open.slots.find((slot) => slot.time === '10:30 AM')?.available).toBe(true);
     const again = await service.createAppointment(booking(date));
     expect('reference' in again && again.reference).toMatch(/^DZ-/);
+  });
+});
+
+describe('enquiry email alerts', () => {
+  const date = availableDates(new Date('2026-11-12T10:00:00+05:30'))[0];
+  const franchise = { name: 'Kavya Sharma', phone: '9123456789', type: 'Fashion Designer', area: 'Kondapur', consent: true, website: '' };
+  const settings = { emails: ['owner@darzaan.test', 'ops@darzaan.test'], consultation: true, franchise: true };
+  const saved = { from: process.env.FROM_MAIL, pass: process.env.FROM_MAIL_PASSWORD };
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-11-12T10:00:00+05:30'));
+    process.env.FROM_MAIL = 'shop@darzaan.test';
+    process.env.FROM_MAIL_PASSWORD = 'secret';
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    if (saved.from === undefined) delete process.env.FROM_MAIL; else process.env.FROM_MAIL = saved.from;
+    if (saved.pass === undefined) delete process.env.FROM_MAIL_PASSWORD; else process.env.FROM_MAIL_PASSWORD = saved.pass;
+  });
+
+  it('emails the configured recipients for a consultation and a franchise enquiry', async () => {
+    const { send, mail } = mailer();
+    const service = new ConsultationsService(memory(settings) as unknown as PrismaService, mail);
+    const created = await service.createAppointment(booking(date));
+    await service.createFranchise(franchise);
+    await settle();
+    expect(send).toHaveBeenCalledTimes(2);
+    const [first, second] = send.mock.calls.map((call) => call[0]);
+    expect(first.to).toBe('owner@darzaan.test, ops@darzaan.test');
+    expect(first.subject).toMatch(/^New consultation request DZ-/);
+    expect(first.text).toContain('Ananya Reddy');
+    expect('reference' in created && first.text).toContain(('reference' in created && created.reference) || 'missing');
+    expect(second.subject).toBe('New franchise enquiry');
+    expect(second.text).toContain('Kondapur');
+  });
+
+  it('sends nothing when a form is switched off or no one is listed', async () => {
+    const off = mailer();
+    const offService = new ConsultationsService(memory({ ...settings, consultation: false }) as unknown as PrismaService, off.mail);
+    await offService.createAppointment(booking(date));
+    await offService.createFranchise(franchise);
+    await settle();
+    expect(off.send).toHaveBeenCalledTimes(1);
+    expect(off.send.mock.calls[0][0].subject).toBe('New franchise enquiry');
+
+    const empty = mailer();
+    const emptyService = new ConsultationsService(memory() as unknown as PrismaService, empty.mail);
+    await emptyService.createAppointment(booking(date));
+    await settle();
+    expect(empty.send).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when the server has no mailbox', async () => {
+    delete process.env.FROM_MAIL;
+    const { send, mail } = mailer();
+    await new ConsultationsService(memory(settings) as unknown as PrismaService, mail).createFranchise(franchise);
+    await settle();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('still saves and answers when the mail fails', async () => {
+    const { send, mail } = mailer(true);
+    const service = new ConsultationsService(memory(settings) as unknown as PrismaService, mail);
+    await expect(service.createFranchise(franchise)).resolves.toMatchObject({ ok: true });
+    await settle();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect((await service.franchise(admin)).leads).toHaveLength(1);
+  });
+
+  it('does not email for a honeypot submission', async () => {
+    const { send, mail } = mailer();
+    const service = new ConsultationsService(memory(settings) as unknown as PrismaService, mail);
+    await service.createFranchise({ ...franchise, website: 'https://spam.example' });
+    await service.createAppointment(booking(date, '11:30 AM', { website: 'https://spam.example' }));
+    await settle();
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe('lead alert settings', () => {
+  it('cleans, dedupes and lowercases addresses', () => {
+    const result = validateLeadAlerts({ emails: [' Owner@Darzaan.test ', 'owner@darzaan.test', ''], consultation: false });
+    expect(result).toEqual({ ok: true, value: { emails: ['owner@darzaan.test'], consultation: false, franchise: true } });
+  });
+
+  it('rejects a bad address or too many', () => {
+    expect(validateLeadAlerts({ emails: ['nope'] })).toMatchObject({ ok: false });
+    expect(validateLeadAlerts({ emails: Array.from({ length: 11 }, (_, i) => `a${i}@darzaan.test`) })).toMatchObject({ ok: false });
+    expect(validateLeadAlerts('x')).toMatchObject({ ok: false });
+  });
+
+  it('defaults to no recipients when nothing is stored', () => {
+    expect(normalizeLeadAlerts(undefined)).toEqual({ emails: [], consultation: true, franchise: true });
+    expect(normalizeLeadAlerts({ emails: ['bad', 'ok@darzaan.test'] }).emails).toEqual(['ok@darzaan.test']);
   });
 });

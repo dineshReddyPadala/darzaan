@@ -15,6 +15,8 @@ import {
 } from '../../../../libs/common/src/role-catalog';
 import { isPrivileged, type DataScope, type PermAction, type PermEntity } from '../../../../libs/common/src/roles';
 import { booleanMap, defaultStoreSettings, normalizeStoreSettings } from '../../../../libs/common/src/store-settings';
+import { defaultLeadAlerts, normalizeLeadAlerts, validateLeadAlerts } from '../../../../libs/common/src/lead-alerts';
+import { mailConfigured } from '../../../../libs/mail/src/mailer';
 import { enrichCustomer, enrichOrder, enrichPackages } from '../../../../libs/common/src/enrich-state';
 import { validateAndNormalizePackages } from '../../../../libs/common/src/packages-collection';
 import { asArray, entityId, isRecord, mergeAssignedOrder, mergeProtectedCustomer, mergeProtectedOrder, orderAssignedTo, presentAssignedOrder, presentCustomer, presentOrder, text } from '../../../../libs/common/src/scope';
@@ -24,8 +26,8 @@ import { draftsToEvents, saveOrderDocument } from './persist';
 import { PrismaService } from './prisma.service';
 
 const LIST_SNAPSHOT_KEYS = ['quotes', 'priceRequests', 'qcIssues', 'qcInspections', 'qcReworks', 'packages', 'movements', 'deliveries', 'logisticsIssues', 'floorRequests', 'floorDrafts', 'swatchLoans', 'cashCloses', 'inventoryFabrics', 'inventoryTrims', 'inventorySamplers', 'team', 'catalog', 'notificationSettings', 'reports'] as const;
-const OBJECT_SNAPSHOT_KEYS = ['roles', 'storeSettings'] as const;
-const ADMIN_ONLY_SNAPSHOTS = new Set<string>(['roles', 'catalog', 'locations', 'notificationSettings', 'storeSettings']);
+const OBJECT_SNAPSHOT_KEYS = ['roles', 'storeSettings', 'leadAlerts'] as const;
+const ADMIN_ONLY_SNAPSHOTS = new Set<string>(['roles', 'catalog', 'locations', 'notificationSettings', 'storeSettings', 'leadAlerts']);
 const SNAPSHOT_KEYS = [...LIST_SNAPSHOT_KEYS, ...OBJECT_SNAPSHOT_KEYS] as const;
 const COLLECTION_KEYS = [...SNAPSHOT_KEYS, 'locations'] as const;
 
@@ -92,6 +94,11 @@ export class WorkspaceService {
     const stores = await this.prisma.store.findMany({ where: { deletedAt: null }, orderBy: { id: 'asc' } });
     body.locations = stores.map(toLocation);
     body.storeSettings = await this.storeSettingsFor(user, body.locations, byKey.get('storeSettings'), byKey.get('notificationSettings'));
+    // Recipient addresses are only for an admin.
+    if (isPrivileged(user.role)) {
+      const alerts = byKey.has('leadAlerts') ? normalizeLeadAlerts(byKey.get('leadAlerts')) : defaultLeadAlerts();
+      body.leadAlerts = { ...alerts, mailConfigured: mailConfigured() };
+    }
     return body;
   }
 
@@ -200,6 +207,7 @@ export class WorkspaceService {
       return this.prisma.$transaction((tx) => replaceStores(tx, list));
     }
     if (key === 'storeSettings') return this.saveStoreSettings(user, body);
+    if (key === 'leadAlerts') return this.saveLeadAlerts(user, body);
     if (ADMIN_ONLY_SNAPSHOTS.has(key) && !isPrivileged(user.role)) {
       throw new AppError(HttpStatus.FORBIDDEN, 'Only an admin can change these settings');
     }
@@ -260,6 +268,15 @@ export class WorkspaceService {
     const store = await this.prisma.store.findFirst({ where: { id, deletedAt: null } });
     if (!store) throw new AppError(HttpStatus.UNPROCESSABLE_ENTITY, 'Choose a store location');
     return { id: store.id, label: store.code || store.name };
+  }
+
+  private async saveLeadAlerts(user: AuthUser, body: unknown) {
+    if (!isPrivileged(user.role)) throw new AppError(HttpStatus.FORBIDDEN, 'Only an admin can change these settings');
+    const checked = validateLeadAlerts(body);
+    if (!checked.ok) throw new AppError(HttpStatus.UNPROCESSABLE_ENTITY, checked.error);
+    const stored = checked.value as unknown as Prisma.InputJsonValue;
+    await this.prisma.snapshot.upsert({ where: { key: 'leadAlerts' }, create: { key: 'leadAlerts', body: stored }, update: { body: stored } });
+    return { ...checked.value, mailConfigured: mailConfigured() };
   }
 
   private async saveStoreSettings(user: AuthUser, body: unknown) {
